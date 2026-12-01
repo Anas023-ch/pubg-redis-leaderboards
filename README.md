@@ -2,7 +2,7 @@
 
 Academic team project — International University of Rabat (UIR), Big Data & AI Engineering, 2026–2027.
 
-> Repository setup in progress: the original application source, screenshots and reproducibility files are pending upload. The description below summarizes the documented prototype, not a runnable release of this repository yet.
+> Version 2 application source and historical benchmark files are included. Screenshots and final PDF documentation are pending upload. The source was transferred from the supplied project files; execution and byte-for-byte verification have not yet been performed after transfer.
 
 ## Overview
 
@@ -51,6 +51,67 @@ Local sequential experiment on 2,000 players, 100 requests per method.
 | p99 | 0.70 ms | 12.25 ms |
 
 Approximately 24.8x lower median latency for the tested Top 10 query (using unrounded measurements). This is not a comparison against SQL or a distributed/concurrent load test. Version 2 is documented as having 16 passing unit tests; the tests have not been rerun for this repository setup.
+
+
+## Quick start
+
+Requirements: Python 3.10+, Docker Compose, Git.
+
+```powershell
+git clone https://github.com/Anas023-ch/pubg-redis-leaderboards.git
+cd pubg-redis-leaderboards
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose up -d
+docker exec pubg-redis redis-cli PING
+.\.venv\Scripts\python.exe app.py init --players 5000
+```
+
+Download the Kaggle archive (see [data instructions](data/README.txt)) and place it at `data/pubg-finish-placement-prediction.zip`. Run:
+
+```powershell
+.\.venv\Scripts\python.exe app.py import --zip data/pubg-finish-placement-prediction.zip --limit 100000
+.\.venv\Scripts\python.exe app.py top
+.\.venv\Scripts\python.exe web.py
+```
+
+Open http://localhost:5000. On Linux/macOS, use `.venv/bin/python` instead of the Windows executable. The dashboard refreshes rankings every three seconds.
+
+To run the unit tests and benchmark:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe app.py benchmark --trials 100 --max-players 2000
+```
+
+The tests do not require a Redis connection. Benchmarking requires imported scores. New measurements are written to `results/performance.json`; the historical results are kept separately under [results/v1](results/v1/). Use a dedicated local Redis instance; this academic demo does not implement API authentication or production deployment security.
+
+## Repository structure
+
+- [app.py](app.py): CLI, ingestion and queries
+- [dataset.py](dataset.py): validation, cleaning, scoring and player assignment
+- [redis_logic.py](redis_logic.py): Redis key model and Lua update script
+- [web.py](web.py): Flask JSON API
+- [static/index.html](static/index.html): dashboard
+- [benchmark.py](benchmark.py): measured ranking comparison
+- [tests/test_dataset.py](tests/test_dataset.py): unit tests
+- [docker-compose.yml](docker-compose.yml): Redis deployment
+- [results/v1/](results/v1/): historical import and benchmark files
+
+## Architecture
+
+```mermaid
+flowchart LR
+    K[Kaggle ZIP or CSV] --> D[dataset.py]
+    D --> A[app.py: ingestion pipeline]
+    C[CLI commands] --> A
+    B[Web dashboard] --> W[Flask API: web.py]
+    A --> L[redis_logic.py]
+    W --> L
+    L --> R[(Redis 7.4: Lua and data structures)]
+    R --> P[AOF persistence]
+```
+
 
 ## Limitations
 
