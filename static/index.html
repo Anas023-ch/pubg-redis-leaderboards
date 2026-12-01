@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PUBG Leaderboards · Redis</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f5f4f0; --card: #fff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e3e1da;
+    --accent: #d9822b; --accent-soft: #fbefe2; --good: #2f7d4f; --good-soft: #e5f3ea;
+    --bad: #b3362f; --bad-soft: #fbe9e7; --warn: #8a6100; --warn-soft: #fbf1d9;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; } header h1 span { color: var(--accent); }
+  .stat { font-size: 12px; color: var(--muted); } .stat b { display: block; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; padding: 16px 24px 32px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; }
+  .card h2 .meta { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  select, input, button { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--ink); }
+  input { min-width: 0; }
+  button { cursor: pointer; background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.ghost { background: #fff; color: var(--ink); border-color: var(--line); }
+  button.danger { background: var(--bad); border-color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #faf9f6; }
+  tr.me td { background: var(--accent-soft); font-weight: 600; }
+  .key { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 8px; word-break: break-all; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .tile span { display: block; font-size: 11px; color: var(--muted); } .tile b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .tile small { color: var(--muted); font-size: 11px; }
+  .big { display: flex; gap: 24px; align-items: baseline; flex-wrap: wrap; }
+  .big .rank { font-size: 32px; font-weight: 700; color: var(--accent); }
+  .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } .grid { grid-template-columns: repeat(2, 1fr); } }
+  h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; }
+  .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; display: none; }
+  .msg.ok { display: block; background: var(--good-soft); color: var(--good); }
+  .msg.warn { display: block; background: var(--warn-soft); color: var(--warn); }
+  .msg.ko { display: block; background: var(--bad-soft); color: var(--bad); }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  form.result { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  form.result label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+  form.result .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+  #log { font-family: var(--mono); font-size: 12px; max-height: 220px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #log li { padding: 4px 0; border-bottom: 1px dashed var(--line); } #log .t { color: var(--muted); } #log .c { color: var(--accent); }
+  .full { grid-column: 1 / -1; }
+  .status { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+  .s-ACCEPTED { background: var(--good-soft); color: var(--good); }
+  .s-DUPLICATE_IGNORED { background: var(--warn-soft); color: var(--warn); }
+  .s-RATE_LIMIT_EXCEEDED, .s-SEASON_CHANGED_RETRY { background: var(--bad-soft); color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>PUBG Leaderboards <span>· Redis</span></h1>
+  <div class="stat">Saison active<b id="o-season">–</b></div>
+  <div class="stat">Classés (saison)<b id="o-players">–</b></div>
+  <div class="stat">Classés (toutes saisons)<b id="o-alltime">–</b></div>
+  <div class="stat">Joueurs fictifs<b id="o-config">–</b></div>
+  <div class="stat">Mémoire Redis<b id="o-memory">–</b></div>
+  <div class="stat">Anti-spam<b id="o-rate">–</b></div>
+  <div class="spacer"></div>
+  <button class="danger" id="btn-season">Nouvelle saison</button>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Classement <span class="meta" id="top-ms"></span></h2>
+    <div class="row">
+      <select id="season-view" title="Saison"></select>
+      <select id="scope">
+        <option value="season">Saison</option>
+        <option value="alltime">Toutes saisons</option>
+        <option value="mode">Par mode</option>
+        <option value="region">Par région</option>
+        <option value="region-mode">Région + mode</option>
+      </select>
+      <select id="mode" hidden></select>
+      <select id="region" hidden></select>
+      <select id="top-n"><option>10</option><option selected>20</option><option>50</option><option>100</option></select>
+      <label class="pill"><input type="checkbox" id="auto" checked> actualiser 3 s</label>
+    </div>
+    <table>
+      <thead><tr><th class="num">#</th><th>Joueur</th><th class="num">Points</th></tr></thead>
+      <tbody id="top-body"></tbody>
+    </table>
+    <div class="key" id="top-key"></div>
+  </section>
+
+  <section class="card">
+    <h2>Joueur <span class="meta" id="p-ms"></span></h2>
+    <div class="row">
+      <input id="pid" placeholder="P000123 ou 123" style="flex:1">
+      <button id="btn-search">Chercher</button>
+      <button class="ghost" id="btn-random">Au hasard</button>
+    </div>
+    <div id="player-empty" class="empty">Cherchez un joueur, ou cliquez sur une ligne du classement.</div>
+    <div id="player" hidden>
+      <div class="big">
+        <div><span class="pill" id="p-tags"></span> <b id="p-name"></b> <span class="key" id="p-id"></span></div>
+        <div class="rank" id="p-rank"></div>
+        <div class="stat">Points saison<b id="p-score"></b></div>
+        <div class="stat">Top<b id="p-pct"></b></div>
+        <div class="stat">Rang toutes saisons<b id="p-allrank"></b></div>
+      </div>
+      <div class="grid" id="p-stats"></div>
+      <div class="two">
+        <div><h3>Autour de moi (saison)</h3><table><tbody id="p-around"></tbody></table></div>
+        <div><h3>Mes amis + moi <button class="ghost" id="btn-friends" style="padding:2px 8px;font-size:12px">charger</button></h3>
+          <table><tbody id="p-friends"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Soumettre un résultat de match</h2>
+    <form class="result" id="form">
+      <label>Joueur<input name="player" id="f-player" placeholder="P000123" required></label>
+      <label>Mode<select name="mode" id="f-mode"></select></label>
+      <label>Kills<input name="kills" type="number" min="0" max="60" value="3" required></label>
+      <label>Dégâts<input name="damage" type="number" min="0" step="0.1" value="250" required></label>
+      <label>Place<input name="place" type="number" min="1" value="5" required></label>
+      <label>Joueurs dans le match<input name="maxPlace" type="number" min="2" value="28" required></label>
+      <div class="actions">
+        <button type="submit">Envoyer</button>
+        <button type="button" class="ghost" id="btn-spam">Envoyer 7 fois (anti-spam)</button>
+        <button type="button" class="ghost" id="btn-dup" disabled>Renvoyer le dernier (doublon)</button>
+      </div>
+    </form>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>10 derniers matchs du joueur</h2>
+    <div id="matches-empty" class="empty">Sélectionnez un joueur.</div>
+    <table id="matches" hidden>
+      <thead><tr><th>Match</th><th>Mode</th><th class="num">Saison</th><th class="num">Kills</th><th class="num">Points</th></tr></thead>
+      <tbody id="m-body"></tbody>
+    </table>
+    <div class="key">LIST player:&lt;id&gt;:matches · LPUSH + LTRIM 0 9</div>
+  </section>
+
+  <section class="card full">
+    <h2>Ce que fait Redis <span class="meta">chaque action = ces commandes</span></h2>
+    <ul id="log"></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let ov = null, current = null, timer = null, lastEvent = null, friendsShown = false;
+
+const CMD = {
+  top: "ZREVRANGE <clé> 0 N-1 WITHSCORES",
+  player: "pipeline : HGETALL player:<id>:profile + HGETALL …:season:<s>:profile + LRANGE …:matches + ZREVRANK/ZSCORE/ZCARD · ZREVRANGE (autour)",
+  friends: "SMEMBERS friends:<id> + ZMSCORE lb:season:<s>:global (tri côté Python)",
+  submit: "EVALSHA Lua : GET season:active · SISMEMBER events:processed:season:<s> · GET/INCR rate:<id>:<min> · HINCRBY ×10 · LPUSH/LTRIM · ZINCRBY ×5 · SADD",
+  refused: "EVALSHA Lua : GET season:active · SISMEMBER (pas un doublon) · GET rate:<id>:<min> ≥ 5 → return -2, AUCUNE écriture",
+  duplicate: "EVALSHA Lua : GET season:active · SISMEMBER events:processed:season:<s> = 1 → return 0, AUCUNE écriture",
+  season: "SET season:active · SCAN + EXPIRE (lb, profils, players, events:processed de l'ancienne saison)",
+};
+const LABEL = { ACCEPTED: "accepté", DUPLICATE_IGNORED: "doublon ignoré", RATE_LIMIT_EXCEEDED: "refusé (anti-spam)", SEASON_CHANGED_RETRY: "saison changée, réessayer" };
+
+function log(kind, ms, extra) {
+  const li = document.createElement("li");
+  li.innerHTML = '<span class="t"></span> <b></b> <span class="c"></span>';
+  li.children[0].textContent = new Date().toLocaleTimeString();
+  li.children[1].textContent = kind + (ms != null ? ` (${ms} ms)` : "") + (extra ? " · " + extra : "");
+  li.children[2].textContent = "→ " + CMD[kind];
+  $("log").prepend(li);
+  while ($("log").children.length > 40) $("log").lastChild.remove();
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 429) throw new Error(data.error || res.statusText);
+  return data;
+}
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const fmt = n => n == null || n === "" ? "–" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+const sq = () => "season=" + $("season-view").value;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+
+function fillRows(tbody, rows, highlight) {
+  tbody.replaceChildren();
+  if (!rows.length) { const tr = el("tr"); const td = el("td", "Aucun joueur classé.", "empty"); td.colSpan = 3; tr.append(td); tbody.append(tr); return; }
+  for (const r of rows) {
+    const tr = el("tr", null, "click" + (r.player === highlight || r.self ? " me" : ""));
+    tr.append(el("td", r.rank, "num"), el("td", r.player), el("td", fmt(r.score), "num"));
+    tr.onclick = () => loadPlayer(r.player);
+    tbody.append(tr);
+  }
+}
+
+function fillSelect(sel, values) { sel.replaceChildren(...values.map(v => new Option(v, v))); }
+
+async function loadOverview() {
+  const d = await api("/api/overview");
+  const changed = !ov || ov.seasons.join() !== d.seasons.join() || ov.season !== d.season;
+  ov = d;
+  $("o-season").textContent = d.season; $("o-players").textContent = fmt(d.season_players);
+  $("o-alltime").textContent = fmt(d.alltime_players); $("o-config").textContent = fmt(d.configured_players);
+  $("o-memory").textContent = d.memory; $("o-rate").textContent = d.rate_limit;
+  if (changed) {
+    const keep = $("season-view").value;
+    $("season-view").replaceChildren(...d.seasons.slice().reverse().map(s => new Option(`Saison ${s}` + (s === d.season ? " (active)" : ""), s)));
+    $("season-view").value = d.seasons.includes(Number(keep)) ? keep : d.season;
+  }
+}
+
+function syncScope() {
+  const s = $("scope").value;
+  $("mode").hidden = !["mode", "region-mode"].includes(s);
+  $("region").hidden = !["region", "region-mode"].includes(s);
+  $("season-view").disabled = s === "alltime";
+}
+
+async function loadTop(silent) {
+  const q = new URLSearchParams({ scope: $("scope").value, n: $("top-n").value, season: $("season-view").value });
+  if (!$("mode").hidden) q.set("mode", $("mode").value);
+  if (!$("region").hidden) q.set("region", $("region").value);
+  try {
+    const d = await api("/api/top?" + q);
+    fillRows($("top-body"), d.rows, current);
+    $("top-key").textContent = `clé : ${d.key} · ${fmt(d.total)} joueurs`;
+    $("top-ms").textContent = d.ms + " ms";
+    if (!silent) log("top", d.ms, d.key);
+  } catch (e) { $("top-key").textContent = e.message; }
+}
+
+async function loadPlayer(pid) {
+  pid = (pid || "").trim(); if (!pid) return;
+  try {
+    const d = await api(`/api/player/${encodeURIComponent(pid)}?` + sq());
+    const samePlayer = current === d.player;
+    current = d.player; $("pid").value = d.player; $("f-player").value = d.player;
+    $("player-empty").hidden = true; $("player").hidden = false;
+    $("p-name").textContent = d.name; $("p-id").textContent = d.player;
+    $("p-tags").textContent = `${d.region} · saison ${d.season}`;
+    $("p-rank").textContent = d.rank ? "#" + fmt(d.rank) : "non classé";
+    $("p-score").textContent = fmt(d.score);
+    $("p-pct").textContent = d.percentile != null ? d.percentile + " %" : "–";
+    $("p-allrank").textContent = d.alltime_rank ? "#" + fmt(d.alltime_rank) : "–";
+    const s = d.season_stats || {}, a = d.alltime || {};
+    const m = Number(s.matches || 0);
+    const tiles = [["Matchs", s.matches, a.matches], ["Victoires", s.wins, a.wins], ["Kills", s.kills, a.kills],
+                   ["Dégâts", s.damage, a.damage], ["Points", s.score, a.score],
+                   ["Kills / match", m ? (s.kills / m).toFixed(2) : null, null],
+                   ["% victoires", m ? (100 * s.wins / m).toFixed(1) : null, null], ["Amis", d.friends.length, null]];
+    $("p-stats").replaceChildren(...tiles.map(([k, v, all]) => {
+      const t = el("div", null, "tile"); t.append(el("span", k), el("b", fmt(v)));
+      if (all != null) t.append(el("small", ` / ${fmt(all)} total`));
+      return t;
+    }));
+    fillRows($("p-around"), d.around, d.player);
+    if (samePlayer && friendsShown) loadFriends(true); else { friendsShown = false; $("p-friends").replaceChildren(); }
+    const body = $("m-body"); body.replaceChildren();
+    for (const x of d.last_matches) {
+      const tr = el("tr");
+      tr.append(el("td", String(x.matchId).slice(0, 14), "key"), el("td", x.mode), el("td", x.season, "num"),
+                el("td", x.kills, "num"), el("td", fmt(x.score), "num"));
+      body.append(tr);
+    }
+    $("matches").hidden = !d.last_matches.length; $("matches-empty").hidden = !!d.last_matches.length;
+    $("matches-empty").textContent = d.last_matches.length ? "" : "Aucun match.";
+    $("p-ms").textContent = d.ms + " ms";
+    log("player", d.ms, d.player);
+    loadTop(true);
+  } catch (e) {
+    $("player").hidden = true; $("player-empty").hidden = false; $("player-empty").textContent = e.message;
+  }
+}
+
+async function loadFriends(silent) {
+  if (!current) return;
+  const d = await api(`/api/player/${current}/friends?` + sq());
+  fillRows($("p-friends"), d.rows, current);
+  friendsShown = true;
+  if (silent !== true) log("friends", d.ms, current);
+}
+
+function showMsg(kind, text) { const m = $("msg"); m.className = "msg " + kind; m.textContent = text; }
+
+async function send(eventId) {
+  const body = Object.fromEntries(new FormData($("form")).entries());
+  if (eventId) body.event_id = eventId;
+  const d = await post("/api/submit", body);
+  if (d.status === "ACCEPTED") { lastEvent = { id: d.event_id }; $("btn-dup").disabled = false; }
+  const kind = d.status === "RATE_LIMIT_EXCEEDED" ? "refused" : d.status === "DUPLICATE_IGNORED" ? "duplicate" : "submit";
+  log(kind, null, `${d.player} → ${d.status}`);
+  return d;
+}
+
+function describe(d) {
+  if (d.status !== "ACCEPTED") return LABEL[d.status] || d.status;
+  const move = d.rank_before && d.rank_after ? `rang ${fmt(d.rank_before)} → ${fmt(d.rank_after)}` : `entre au rang ${fmt(d.rank_after)}`;
+  return `Accepté : +${fmt(d.score_delta)} points (placement ${d.placement}) · ${move}`;
+}
+
+async function refreshAfterWrite() { loadTop(true); loadOverview(); if (current === $("f-player").value.toUpperCase()) loadPlayer(current); }
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  try { const d = await send(); showMsg(d.status === "ACCEPTED" ? "ok" : d.status === "DUPLICATE_IGNORED" ? "warn" : "ko", describe(d)); refreshAfterWrite(); }
+  catch (err) { showMsg("ko", err.message); }
+};
+
+$("btn-spam").onclick = async () => {
+  if (!$("form").reportValidity()) return;
+  const count = {};
+  try { for (let i = 0; i < 7; i++) { const d = await send(); count[d.status] = (count[d.status] || 0) + 1; } }
+  catch (err) { showMsg("ko", err.message); return; }
+  const ok = count.ACCEPTED || 0, ko = count.RATE_LIMIT_EXCEEDED || 0;
+  showMsg(ok ? "ok" : "ko", ko ? `Anti-spam efficace — 7 envois : ${ok} acceptés, ${ko} refusés (limite ${ov.rate_limit}).`
+                               : `7 envois acceptés : attendez la minute suivante et réessayez.`);
+  refreshAfterWrite();
+};
+
+$("btn-dup").onclick = async () => {
+  if (!lastEvent) return;
+  try {
+    const d = await send(lastEvent.id);
+    showMsg(d.status === "DUPLICATE_IGNORED" ? "warn" : "ko",
+      d.status === "DUPLICATE_IGNORED" ? `Doublon ignoré : l'événement ${lastEvent.id.slice(0, 16)}… est déjà dans events:processed:season:${d.season}, rien n'a été compté deux fois.`
+                                       : describe(d));
+  } catch (err) { showMsg("ko", err.message); }
+};
+
+$("btn-season").onclick = async () => {
+  const next = ov.season + 1;
+  if (!confirm(`Passer à la saison ${next} ? Les clés de la saison ${ov.season} expireront dans 7 jours.`)) return;
+  try {
+    const d = await post("/api/season", { new: next });
+    log("season", null, `saison ${d.old_season} → ${d.new_season}, ${fmt(d.expiring_old_keys)} clés expirent`);
+    await loadOverview(); $("season-view").value = ov.season; loadTop();
+    if (current) loadPlayer(current);
+  } catch (e) { alert(e.message); }
+};
+
+$("scope").onchange = () => { syncScope(); loadTop(); };
+for (const id of ["mode", "region", "top-n"]) $(id).onchange = () => loadTop();
+$("season-view").onchange = () => { loadTop(); if (current) loadPlayer(current); };
+$("btn-search").onclick = () => loadPlayer($("pid").value);
+$("pid").onkeydown = e => { if (e.key === "Enter") loadPlayer($("pid").value); };
+$("btn-random").onclick = async () => { try { loadPlayer((await api("/api/random-player?" + sq())).player); } catch (e) { $("player-empty").textContent = e.message; } };
+$("btn-friends").onclick = () => loadFriends();
+$("auto").onchange = () => { clearInterval(timer); if ($("auto").checked) timer = setInterval(() => { loadTop(true); loadOverview(); }, 3000); };
+
+(async () => {
+  try {
+    await loadOverview();
+    fillSelect($("mode"), ov.modes); $("mode").value = "squad-fpp";
+    fillSelect($("region"), ov.regions);
+    fillSelect($("f-mode"), ov.modes); $("f-mode").value = "squad-fpp";
+    syncScope(); await loadTop(); $("auto").onchange();
+  } catch (e) {
+    document.querySelector("main").prepend(Object.assign(el("div", "Impossible de joindre l'API ou Redis : vérifiez « docker compose up -d », puis relancez « python web.py ».", "card full msg ko"), { style: "display:block" }));
+  }
+})();
+</script>
+</body>
+</html>
