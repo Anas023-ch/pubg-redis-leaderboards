@@ -1,0 +1,46 @@
+{
+  "season": 1,
+  "players_compared": 2000,
+  "trials_per_query": 100,
+  "comparison": {
+    "redis_sorted_set_top10": {
+      "n": 100,
+      "mean_ms": 0.3547,
+      "p50_ms": 0.2979,
+      "p95_ms": 0.6117,
+      "p99_ms": 0.7037
+    },
+    "hash_full_scan_python_sort_top10": {
+      "n": 100,
+      "mean_ms": 7.7487,
+      "p50_ms": 7.381,
+      "p95_ms": 11.678,
+      "p99_ms": 12.2505
+    }
+  },
+  "additional_queries": {
+    "rank_lookup_zrevrank": {
+      "n": 100,
+      "mean_ms": 0.7057,
+      "p50_ms": 0.6312,
+      "p95_ms": 1.1473,
+      "p99_ms": 1.5095
+    },
+    "player_profile_hgetall": {
+      "n": 100,
+      "mean_ms": 0.6873,
+      "p50_ms": 0.6728,
+      "p95_ms": 0.8513,
+      "p99_ms": 0.9948
+    },
+    "season_top10": {
+      "n": 100,
+      "mean_ms": 0.7322,
+      "p50_ms": 0.7068,
+      "p95_ms": 0.978,
+      "p99_ms": 1.0346
+    }
+  },
+  "redis_used_memory_mb": 18.7898,
+  "interpretation": "Compare measured top10 p50/p95: sorted-set avoids reading and sorting all scores in the app."
+}
