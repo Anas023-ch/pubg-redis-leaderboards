@@ -1,0 +1,12 @@
+{
+  "input": "data/pubg-finish-placement-prediction.zip",
+  "season": 2,
+  "rows_examined": 100000,
+  "rows_inserted": 100000,
+  "duplicates_ignored": 0,
+  "invalid_rows_skipped": 0,
+  "time_seconds": 11.296,
+  "inserted_per_second": 8852.4,
+  "unique_players_in_season": 5000,
+  "notes": "Synthetic player IDs and regions. Import bypasses public rate-limiter by design."
+}
